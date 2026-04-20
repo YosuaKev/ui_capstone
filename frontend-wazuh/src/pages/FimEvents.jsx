@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Navbar from "../components/Navbar";
+import { FileText } from "lucide-react";
 import { API_BASE_URL } from "../config/Api";
 
 // ----------------------------
@@ -13,6 +14,70 @@ const formatBucketLabel = (ms, rangeKey) => {
   if (rangeKey === "24h") return d.toLocaleTimeString("en-US", { hour: "2-digit" });
   if (rangeKey === "7d") return d.toLocaleString("en-US", { weekday: "short", hour: "2-digit" });
   return d.toLocaleDateString("en-US", { month: "short", day: "2-digit" });
+};
+
+const WaveChart = ({ data, color = "#38bdf8", height = 85, rangeKey }) => {
+  const width = 1000;
+  const padding = { l: 28, r: 10, t: 8, b: 24 };
+  const innerW = width - padding.l - padding.r;
+  const innerH = height - padding.t - padding.b;
+
+  if (!data || data.length === 0) {
+    return (
+      <svg width="100%" viewBox={`0 0 ${width} ${height}`} className="block">
+        <text x={width / 2} y={height / 2} textAnchor="middle" fontSize="12" fill="#64748b">No data</text>
+      </svg>
+    );
+  }
+
+  const maxV = Math.max(1, ...data.map((d) => d.v));
+  const pointSpacing = data.length ? innerW / (data.length - 1) : innerW;
+
+  const gridSteps = 3;
+  const gridLines = [];
+  for (let i = 0; i < gridSteps; i++) {
+    const ratio = i / (gridSteps - 1);
+    const value = Math.round(ratio * maxV);
+    const y = padding.t + innerH - ratio * innerH;
+    gridLines.push({ value, y, ratio });
+  }
+
+  let pathD = "";
+  for (let i = 0; i < data.length; i++) {
+    const x = padding.l + i * pointSpacing;
+    const y = padding.t + innerH - (data[i].v / maxV) * innerH;
+    if (i === 0) {
+      pathD += `M ${x} ${y}`;
+    } else {
+      pathD += ` L ${x} ${y}`;
+    }
+  }
+
+  const tickCount = clamp(Math.floor(innerW / 160), 3, 7);
+  const tickEvery = Math.max(1, Math.floor(data.length / tickCount));
+
+  return (
+    <svg width="100%" viewBox={`0 0 ${width} ${height}`} className="block">
+      {gridLines.map((gl) => (
+        <line key={`grid-${gl.ratio}`} x1={padding.l} y1={gl.y} x2={padding.l + innerW} y2={gl.y} stroke="#334155" strokeDasharray="2,2" opacity="0.5" />
+      ))}
+      <line x1={padding.l} y1={padding.t} x2={padding.l} y2={padding.t + innerH} stroke="#334155" />
+      <line x1={padding.l} y1={padding.t + innerH} x2={padding.l + innerW} y2={padding.t + innerH} stroke="#334155" />
+      <path d={pathD} stroke={color} strokeWidth="2.5" fill="none" strokeLinecap="round" strokeLinejoin="round" opacity="0.9" />
+      <text x={padding.l - 5} y={padding.t + 8} textAnchor="end" fontSize="9" fill="#64748b">{maxV}</text>
+      <text x={padding.l - 5} y={padding.t + innerH} textAnchor="end" fontSize="9" fill="#64748b">0</text>
+      {data.map((d, i) => {
+        if (i % tickEvery !== 0) return null;
+        const x = padding.l + i * pointSpacing;
+        return (
+          <g key={`tick-${d.t}`}>
+            <line x1={x} y1={padding.t + innerH} x2={x} y2={padding.t + innerH + 3} stroke="#334155" />
+            <text x={x} y={padding.t + innerH + 15} textAnchor="middle" fontSize="9" fill="#64748b">{formatBucketLabel(d.t, rangeKey)}</text>
+          </g>
+        );
+      })}
+    </svg>
+  );
 };
 
 const SimpleBarHistogram = ({ data, width = 980, height = 85, rangeKey }) => {
@@ -105,6 +170,76 @@ const Legend = ({ items }) => (
   </div>
 );
 
+// ── Domain Colors ────────────────────────────────────────────────────────────
+const DOMAIN_COLORS = ["#f472b6", "#38bdf8", "#4ade80", "#a78bfa", "#fb923c", "#34d399", "#f87171", "#facc15", "#60a5fa", "#e879f9"];
+
+// ── Domain Horizontal Bar Chart (Modern Design) ────
+const DomainBarChart = ({ domains }) => {
+  if (!domains || domains.length === 0) return <div className="flex items-center justify-center h-full text-slate-600 text-xs">No domain data</div>;
+
+  const maxCount = Math.max(...domains.map(d => d.count), 1);
+  const barGap = 12; // vertical spacing between rows - increased for breathing room
+  const barHeight = 10; // reduced bar size
+  const rowHeight = barHeight + barGap;
+  const chartHeight = barHeight * domains.length + barGap * Math.max(0, domains.length - 1);
+  const CHART_COLORS = ["#ef4444", "#f97316", "#eab308", "#84cc16", "#22c55e", "#10b981", "#14b8a6", "#06b6d4", "#0ea5e9", "#3b82f6", "#8b5cf6", "#d946ef"];
+
+  const truncateDomain = (name, maxChars = 26) => (name.length > maxChars ? name.substring(0, maxChars - 3) + '...' : name);
+
+  // layout: left-aligned with minimal left margin
+  const labelX = 18;
+  const barX = 180;
+  const rightPad = 20;
+  const maxBarArea = 950 - barX - rightPad;
+
+  return (
+    <svg width="100%" viewBox={`0 0 1000 ${chartHeight}`} className="block" style={{ minHeight: chartHeight }}>
+      {domains.map((domain, i) => {
+        const barWidth = Math.max(6, Math.round((domain.count / maxCount) * maxBarArea));
+        const y = i * (barHeight + barGap);
+        const color = CHART_COLORS[i % CHART_COLORS.length];
+        const name = truncateDomain(domain.name);
+
+        return (
+          <g key={domain.name}>
+            <text x={labelX} y={y + barHeight / 2 + 3} fontSize="8px" fill="#cbd5e1" textAnchor="start" fontWeight="600" fontFamily="monospace">
+              {name}
+            </text>
+            <rect x={barX} y={y} width={barWidth} height={barHeight} fill={color} opacity="0.92" rx="4" />
+            <text x={barX + barWidth + 8} y={y + barHeight / 2 + 3} fontSize="7px" fill="#94a3b8" fontWeight="700">
+              {domain.count}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+};
+
+// ── Top 5 Domains Card (Modern Design) ────────────────────────────────────
+const Top5DomainsCard = ({ domains }) => {
+  const top5 = domains.slice(0, 5);
+  
+  return (
+    <div className="flex flex-col gap-2">
+      {top5.map((domain, idx) => {
+        const badgeColors = ['#34d399', '#fbbf24', '#f97316', '#06b6d4', '#a78bfa'];
+        const badgeColor = badgeColors[idx];
+        
+        return (
+          <div key={domain.name} className="flex items-center justify-between text-xs">
+            <div className="flex items-center gap-2 flex-1 min-w-0">
+              <span className="text-slate-400 font-bold text-right w-5">{idx + 1}</span>
+              <span className="text-sky-300 font-mono truncate text-xs">{domain.name}</span>
+            </div>
+            <span className="font-bold ml-2 text-xs" style={{ color: badgeColor }}>{domain.count}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
 const WORD_COLORS = ["#f472b6", "#38bdf8", "#4ade80", "#a78bfa", "#fb923c", "#34d399", "#f87171", "#facc15", "#60a5fa", "#e879f9"];
 
 const PayloadWordCloud = ({ words }) => {
@@ -159,6 +294,53 @@ const FimEvents = ({ agentId = "all" }) => {
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
   const [rangeKey, setRangeKey] = useState("30d");
+
+  // Toggle to use static mock data instead of calling the backend API
+  // Set to `false` to re-enable real fetch calls.
+  const USE_STATIC = true;
+
+  // Minimal mock data to allow UI rendering while backend is unreachable
+  const MOCK_EVENTS = [
+    {
+      id: "evt-1",
+      timestamp: new Date(Date.now() - 1000 * 60 * 60).toISOString(),
+      agentName: "agent-1",
+      username: "root",
+      syscheckPath: "/etc/passwd",
+      syscheckEvent: "modified",
+      fileDiff: ">-line removed\n>+line added",
+      ruleDescription: "Example rule description",
+      ruleLevel: 5,
+      syscheckEvent: "modified",
+    },
+    {
+      id: "evt-2",
+      timestamp: new Date(Date.now() - 1000 * 60 * 60 * 5).toISOString(),
+      agentName: "agent-2",
+      username: "admin",
+      syscheckPath: "/var/log/auth.log",
+      syscheckEvent: "deleted",
+      fileDiff: ">-sensitive line removed",
+      ruleDescription: "Deleted file detected",
+      ruleLevel: 8,
+    },
+  ];
+
+  // Static data for frequently visited domains
+  const FREQUENTLY_VISITED_DOMAINS = [
+    { name: "github.com", count: 342 },
+    { name: "stackoverflow.com", count: 287 },
+    { name: "npmjs.com", count: 256 },
+    { name: "react.dev", count: 198 },
+    { name: "tailwindcss.com", count: 165 },
+    { name: "api.github.com", count: 142 },
+    { name: "cdn.jsdelivr.net", count: 128 },
+    { name: "fonts.googleapis.com", count: 95 },
+    { name: "www.google.com", count: 87 },
+    { name: "cloudflare.com", count: 76 },
+    { name: "www.youtube.com", count: 64 },
+    { name: "regex101.com", count: 58 },
+  ];
 
   // --- TAMBAHKAN / GANTI BAGIAN INI ---
   const [currentPage, setCurrentPage] = useState(1);
@@ -264,8 +446,20 @@ const FimEvents = ({ agentId = "all" }) => {
     }
   }, [agentId, rangeKey]);
 
+  // If static mode enabled, populate with mock data and skip real fetches
+  useEffect(() => {
+    if (!USE_STATIC) return;
+    setEvents(MOCK_EVENTS);
+    setAggregatedEvents(MOCK_EVENTS);
+    setTotalHits(MOCK_EVENTS.length);
+    setTotalPages(1);
+    setCurrentPage(1);
+    setLoading(false);
+  }, []);
+
   useEffect(() => {
     // When agent or range changes, reset to page 1 and fetch page + aggregated sample
+    if (USE_STATIC) return; // static data in use — skip network fetches
     setCurrentPage(1);
     let cancelled = false;
     (async () => {
@@ -278,10 +472,12 @@ const FimEvents = ({ agentId = "all" }) => {
   }, [agentId, rangeKey, fetchEvents, fetchAggregated]);
 
   useEffect(() => {
+    if (USE_STATIC) return; // static data in use — skip network fetches
     fetchEvents(currentPage, rangeKey);
   }, [currentPage, fetchEvents, rangeKey]);
 
   useEffect(() => {
+    if (USE_STATIC) return; // static data in use — skip polling
     const interval = setInterval(() => {
       fetchEvents(currentPage, rangeKey);
     }, 30000);
@@ -412,6 +608,20 @@ const FimEvents = ({ agentId = "all" }) => {
       <Navbar />
 
       <div className="p-4 flex flex-col gap-4">
+        {/* FIM Header */}
+        <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 md:p-6 shadow-lg">
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between">
+            <div>
+              <h1 className="text-xl font-bold text-white flex items-center gap-2">
+                <FileText className="h-6 w-6 text-emerald-400" />
+                File Integrity Monitoring (FIM)
+              </h1>
+              <p className="text-xs text-slate-400 mt-1">File modifications, deletions & access events monitoring</p>
+            </div>
+          </div>
+        </div>
+
+        {/* FIM Data Container */}
         <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 shadow-lg flex flex-col gap-4">
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -450,7 +660,18 @@ const FimEvents = ({ agentId = "all" }) => {
               <div><div className="text-[11px] text-slate-500 uppercase">Events (filtered)</div><div className="text-3xl font-black">{derived.total}</div></div>
               <div className="text-right"><div className="text-[11px] text-slate-500 uppercase">Rate</div><div className="text-lg font-bold">{formatRate(derived.eps)}</div></div>
             </div>
-            <SimpleBarHistogram data={derived.series} rangeKey={rangeKey} />
+            <WaveChart data={derived.series} color="#38bdf8" height={85} rangeKey={rangeKey} />
+          </div>
+
+          {/* Frequently Visited Domains - Full Width */}
+          <div className="bg-slate-900 border border-slate-800 rounded-xl p-3 shadow-lg">
+            <div className="flex justify-between items-center mb-3">
+              <div className="text-sm font-semibold text-slate-300">Frequently Visited Domains</div>
+              <div className="text-xs text-slate-500">Domain Activity</div>
+            </div>
+            <div className="bg-slate-800/30 rounded-lg px-0 py-6 border border-slate-800/50" style={{ minHeight: '150px' }}>
+              <DomainBarChart domains={FREQUENTLY_VISITED_DOMAINS} />
+            </div>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">

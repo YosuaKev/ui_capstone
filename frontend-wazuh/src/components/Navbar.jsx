@@ -22,8 +22,10 @@ const Navbar = () => {
   };
 
   const menuItems = [
-    { label: "File Integrity Monitoring", href: "/" },
-    { label: "Thread Hunting", href: "/thread-hunting" },
+    { label: "Main Dashboard", href: "/" },
+    { label: "File Integrity Monitoring", href: "/fim-events" },
+    { label: "Host Monitoring", href: "/attack-dashboard" },
+    { label: "File Security Scanner", href: "/file-security" },
   ];
 
   return (
@@ -53,7 +55,7 @@ const Navbar = () => {
                   <h2 className="text-white font-bold text-xl mb-2">Cyber Monitoring Dashboard</h2>
                   <div className="flex items-center gap-2">
                     <span className="bg-slate-800/80 text-slate-300 px-2.5 py-0.5 rounded-full text-[9px] border border-slate-600">
-                      File Integrity Monitoring
+                      Security Operations Center
                     </span>
                     
                   </div>
